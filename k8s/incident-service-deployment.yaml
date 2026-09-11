@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: incident-service, namespace: incident-platform}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: incident-service}}
+  template:
+    metadata: {labels: {app: incident-service}}
+    spec:
+      containers:
+        - name: incident-service
+          image: incident-management/incident-service:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8080}]
+          envFrom:
+            - {configMapRef: {name: incident-config}}
+            - {secretRef: {name: incident-secrets}}
+          livenessProbe: {httpGet: {path: /actuator/health/liveness, port: 8080}, initialDelaySeconds: 40, periodSeconds: 15}
+          readinessProbe: {httpGet: {path: /actuator/health/readiness, port: 8080}, initialDelaySeconds: 20, periodSeconds: 10}
+          resources: {requests: {cpu: 150m, memory: 256Mi}, limits: {cpu: 750m, memory: 768Mi}}

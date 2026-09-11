@@ -1,0 +1,56 @@
+package com.emanuele.incidentmanagement.incidentservice.incident.service;
+
+import com.emanuele.incidentmanagement.incidentservice.common.exception.*;
+import com.emanuele.incidentmanagement.incidentservice.incident.dto.*;
+import com.emanuele.incidentmanagement.incidentservice.incident.model.*;
+import com.emanuele.incidentmanagement.incidentservice.incident.repository.*;
+import com.emanuele.incidentmanagement.incidentservice.kafka.IncidentEventPublisher;
+import com.emanuele.incidentmanagement.incidentservice.user.model.*;
+import com.emanuele.incidentmanagement.incidentservice.user.service.UserService;
+import org.slf4j.*;
+import org.springframework.data.domain.*;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import java.time.Instant;
+import java.util.List;
+
+@Service
+public class IncidentService {
+    private static final Logger log=LoggerFactory.getLogger(IncidentService.class);
+    private final IncidentRepository incidents; private final IncidentCommentRepository comments; private final IncidentHistoryRepository history;
+    private final UserService users; private final SlaService sla; private final StatusTransitionPolicy transitions; private final IncidentEventPublisher events;
+    public IncidentService(IncidentRepository incidents, IncidentCommentRepository comments, IncidentHistoryRepository history, UserService users, SlaService sla, StatusTransitionPolicy transitions, IncidentEventPublisher events) {
+        this.incidents=incidents;this.comments=comments;this.history=history;this.users=users;this.sla=sla;this.transitions=transitions;this.events=events;
+    }
+
+    @Transactional public IncidentResponse create(IncidentCreateRequest r, String actor) {
+        AppUser creator=users.findByUsername(actor); Incident i=new Incident(); Instant now=Instant.now();
+        i.setTitle(r.title());i.setDescription(r.description());i.setPriority(r.priority());i.setCategory(r.category());i.setStatus(IncidentStatus.OPEN);i.setCreatedBy(creator);i.setCreatedAt(now);i.setSlaDeadline(sla.deadline(now,r.priority()));
+        incidents.save(i); addHistory(i,"CREATED",null,"OPEN",creator); events.publishAfterCommit("INCIDENT_CREATED",i,actor); log.info("Incident {} created priority={}",i.getId(),i.getPriority()); return toResponse(i);
+    }
+    @Transactional(readOnly=true) public IncidentResponse get(Long id){return toResponse(find(id));}
+    @Transactional(readOnly=true) public Page<IncidentResponse> list(IncidentStatus status,IncidentPriority priority,Long assigned,String category,Instant from,Instant to,Boolean violated,String search,Pageable pageable){return incidents.findAll(IncidentSpecifications.filters(status,priority,assigned,category,from,to,violated,search),pageable).map(this::toResponse);}
+    @Transactional public IncidentResponse update(Long id, IncidentUpdateRequest r, String actor){Incident i=find(id); ensureMutable(i); String old=i.getTitle();i.setTitle(r.title());i.setDescription(r.description());i.setCategory(r.category());addHistory(i,"UPDATED",old,r.title(),users.findByUsername(actor));return toResponse(i);}
+    @Transactional public void delete(Long id){Incident i=find(id);if(i.getStatus()!=IncidentStatus.OPEN) throw new BusinessRuleException("Only OPEN incidents can be deleted"); incidents.delete(i);}
+    @Transactional public IncidentResponse assign(Long id,Long userId,String actor){Incident i=find(id);ensureMutable(i);AppUser target=users.find(userId);if(!target.isEnabled()||target.getRole()==UserRole.VIEWER)throw new BusinessRuleException("Incident can only be assigned to an enabled ADMIN/OPERATOR");String old=i.getAssignedTo()==null?null:i.getAssignedTo().getUsername();i.setAssignedTo(target);i.setAssignedAt(Instant.now());if(i.getStatus()==IncidentStatus.OPEN)i.setStatus(IncidentStatus.ASSIGNED);addHistory(i,"ASSIGNED",old,target.getUsername(),users.findByUsername(actor));events.publishAfterCommit("INCIDENT_ASSIGNED",i,actor);return toResponse(i);}
+    @Transactional public IncidentResponse take(Long id,String actor){return assign(id,users.findByUsername(actor).getId(),actor);}
+    @Transactional public IncidentResponse changeStatus(Long id,IncidentStatus next,String actor){Incident i=find(id);if(i.getStatus()==IncidentStatus.RESOLVED||i.getStatus()==IncidentStatus.CLOSED)throw new BusinessRuleException("Reopen the incident before changing its status");if(next==i.getStatus())return toResponse(i);if(next==IncidentStatus.ASSIGNED)throw new BusinessRuleException("Use the assign/take action to assign an incident");if(next==IncidentStatus.RESOLVED||next==IncidentStatus.CLOSED)throw new BusinessRuleException("Use the resolve/close actions");if((next==IncidentStatus.IN_PROGRESS||next==IncidentStatus.WAITING)&&i.getAssignedTo()==null)throw new BusinessRuleException("Assign the incident before starting work");transitions.validate(i.getStatus(),next);IncidentStatus old=i.getStatus();i.setStatus(next);addHistory(i,"STATUS_CHANGED",old.name(),next.name(),users.findByUsername(actor));events.publishAfterCommit("INCIDENT_STATUS_CHANGED",i,actor);return toResponse(i);}
+    @Transactional public IncidentResponse changePriority(Long id,IncidentPriority priority,String actor){Incident i=find(id);ensureMutable(i);IncidentPriority old=i.getPriority();Instant slaStart=i.getSlaDeadline().minus(sla.durationFor(old));i.setPriority(priority);i.setSlaDeadline(sla.deadline(slaStart,priority));boolean firstViolation=!i.isSlaViolated()&&Instant.now().isAfter(i.getSlaDeadline());i.setSlaViolated(i.isSlaViolated()||firstViolation);addHistory(i,"PRIORITY_CHANGED",old.name(),priority.name(),users.findByUsername(actor));if(firstViolation)events.publishAfterCommit("SLA_VIOLATED",i,actor);return toResponse(i);}
+    @Transactional public IncidentResponse setResolution(Long id,String resolution,String actor){Incident i=find(id);ensureMutable(i);String old=i.getResolution();i.setResolution(resolution);addHistory(i,"RESOLUTION_UPDATED",old,resolution,users.findByUsername(actor));return toResponse(i);}
+    @Transactional public IncidentResponse resolve(Long id,String resolution,String actor){Incident i=find(id);if(i.getStatus()==IncidentStatus.RESOLVED||i.getStatus()==IncidentStatus.CLOSED)throw new BusinessRuleException("Incident is already resolved/closed");transitions.validate(i.getStatus(),IncidentStatus.RESOLVED);if(i.getAssignedTo()==null)throw new BusinessRuleException("Assign the incident before resolving it");Instant now=Instant.now();i.setResolution(resolution);i.setResolvedAt(now);i.setStatus(IncidentStatus.RESOLVED);boolean firstViolation=!i.isSlaViolated()&&sla.violated(now,i.getSlaDeadline());i.setSlaViolated(i.isSlaViolated()||firstViolation);addHistory(i,"RESOLVED",null,resolution,users.findByUsername(actor));events.publishAfterCommit("INCIDENT_RESOLVED",i,actor);if(firstViolation)events.publishAfterCommit("SLA_VIOLATED",i,actor);return toResponse(i);}
+    @Transactional public IncidentResponse close(Long id,String actor){Incident i=find(id);if(i.getStatus()!=IncidentStatus.RESOLVED)throw new BusinessRuleException("Only a RESOLVED incident can be closed");transitions.validate(i.getStatus(),IncidentStatus.CLOSED);i.setStatus(IncidentStatus.CLOSED);i.setClosedAt(Instant.now());addHistory(i,"CLOSED","RESOLVED","CLOSED",users.findByUsername(actor));events.publishAfterCommit("INCIDENT_CLOSED",i,actor);return toResponse(i);}
+    @Transactional public IncidentResponse reopen(Long id,String actor){Incident i=find(id);if(i.getStatus()!=IncidentStatus.RESOLVED&&i.getStatus()!=IncidentStatus.CLOSED)throw new BusinessRuleException("Only RESOLVED/CLOSED incidents can be reopened");IncidentStatus old=i.getStatus();Instant now=Instant.now();i.setStatus(IncidentStatus.OPEN);i.setAssignedTo(null);i.setAssignedAt(null);i.setResolvedAt(null);i.setClosedAt(null);i.setResolution(null);i.setSlaViolated(false);i.setSlaDeadline(sla.deadline(now,i.getPriority()));addHistory(i,"REOPENED",old.name(),"OPEN",users.findByUsername(actor));events.publishAfterCommit("INCIDENT_STATUS_CHANGED",i,actor);return toResponse(i);}
+    @Transactional public CommentResponse comment(Long id,String content,String actor){Incident i=find(id);AppUser a=users.findByUsername(actor);IncidentComment c=new IncidentComment();c.setIncident(i);c.setAuthor(a);c.setContent(content);comments.save(c);addHistory(i,"COMMENT_ADDED",null,"comment#"+c.getId(),a);return toComment(c);}
+    @Transactional(readOnly=true) public List<CommentResponse> comments(Long id){find(id);return comments.findByIncidentIdOrderByCreatedAtAsc(id).stream().map(this::toComment).toList();}
+    @Transactional(readOnly=true) public List<HistoryResponse> history(Long id){find(id);return history.findByIncidentIdOrderByTimestampAsc(id).stream().map(this::toHistory).toList();}
+    @Transactional(readOnly=true) public IncidentStatisticsResponse statistics(){long critical=incidents.count(IncidentSpecifications.filters(null,IncidentPriority.CRITICAL,null,null,null,null,null,null));return new IncidentStatisticsResponse(incidents.count(),incidents.countByStatus(IncidentStatus.OPEN),incidents.countByStatus(IncidentStatus.ASSIGNED),incidents.countByStatus(IncidentStatus.IN_PROGRESS),incidents.countByStatus(IncidentStatus.WAITING),incidents.countByStatus(IncidentStatus.RESOLVED),incidents.countByStatus(IncidentStatus.CLOSED),incidents.countBySlaViolatedTrue(),critical);}
+    @Transactional public int markExpiredSlas(){var list=incidents.findBySlaViolatedFalseAndSlaDeadlineBeforeAndStatusNotIn(Instant.now(),List.of(IncidentStatus.RESOLVED,IncidentStatus.CLOSED));for(Incident i:list){i.setSlaViolated(true);events.publishAfterCommit("SLA_VIOLATED",i,"system");log.warn("SLA violated incidentId={}",i.getId());}return list.size();}
+
+    private Incident find(Long id){return incidents.findById(id).orElseThrow(()->new NotFoundException("Incident %d not found".formatted(id)));}
+    private void ensureMutable(Incident i){if(i.getStatus()==IncidentStatus.RESOLVED||i.getStatus()==IncidentStatus.CLOSED)throw new BusinessRuleException("Resolved/closed incident cannot be modified; reopen it first");}
+    private void addHistory(Incident i,String action,String oldV,String newV,AppUser actor){IncidentHistory h=new IncidentHistory();h.setIncident(i);h.setAction(action);h.setOldValue(oldV);h.setNewValue(newV);h.setPerformedBy(actor);history.save(h);}
+    private UserSummary summary(AppUser u){return u==null?null:new UserSummary(u.getId(),u.getUsername(),u.getFirstName(),u.getLastName());}
+    public IncidentResponse toResponse(Incident i){return new IncidentResponse(i.getId(),i.getTitle(),i.getDescription(),i.getStatus(),i.getPriority(),i.getCategory(),summary(i.getAssignedTo()),summary(i.getCreatedBy()),i.getCreatedAt(),i.getUpdatedAt(),i.getAssignedAt(),i.getResolvedAt(),i.getClosedAt(),i.getSlaDeadline(),i.isSlaViolated(),i.getResolution(),i.getVersion());}
+    private CommentResponse toComment(IncidentComment c){return new CommentResponse(c.getId(),summary(c.getAuthor()),c.getContent(),c.getCreatedAt());}
+    private HistoryResponse toHistory(IncidentHistory h){return new HistoryResponse(h.getId(),h.getAction(),h.getOldValue(),h.getNewValue(),summary(h.getPerformedBy()),h.getTimestamp());}
+}

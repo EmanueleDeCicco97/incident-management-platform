@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: incident-config
+  namespace: incident-platform
+data:
+  POSTGRES_DB: incidents
+  POSTGRES_USER: incident
+  DB_URL: jdbc:postgresql://postgres:5432/incidents
+  DB_USERNAME: incident
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  JWT_EXPIRATION_SECONDS: "3600"
+  APP_BOOTSTRAP_ENABLED: "true"
