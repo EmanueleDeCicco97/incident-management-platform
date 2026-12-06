@@ -6,7 +6,7 @@ Piattaforma full-stack per la gestione del ciclo di vita degli incident, il moni
 
 ## Panoramica
 
-Il sistema gestisce l'intero ciclo di vita degli incident operativi. Il servizio principale, `incident-service`, contiene la logica di dominio e gestisce la persistenza su PostgreSQL. Gli eventi significativi del ciclo di vita degli incident vengono pubblicati su Apache Kafka e consumati in modo asincrono da un servizio separato, `notification-service`, responsabile della gestione delle notifiche tramite logging strutturato.
+Il sistema gestisce l'intero ciclo di vita degli incident operativi. Il servizio principale, `incident-service`, contiene la logica di dominio e gestisce la persistenza su PostgreSQL. Gli eventi significativi del ciclo di vita degli incident vengono pubblicati su Apache Kafka e consumati in modo asincrono da `notification-service`, che invia email tramite SMTP ai destinatari configurati per ruolo.
 
 L'architettura mantiene responsabilità ben separate e utilizza esclusivamente i componenti necessari allo scopo dell'applicazione, evitando complessità infrastrutturale non giustificata.
 
@@ -85,6 +85,7 @@ Non esistono dipendenze HTTP dirette o accessi condivisi al database tra i due s
 - pubblicazione degli eventi Kafka dopo il commit della transazione database;
 - retry del consumer Kafka con backoff esponenziale;
 - Dead Letter Topic per gli eventi non processabili;
+- notifiche email SMTP per gli aggiornamenti degli incident, con destinatari configurabili per ruolo;
 - dashboard Angular;
 - lista e dettaglio degli incident;
 - creazione degli incident dal frontend;
@@ -175,8 +176,13 @@ incident-events-dlt
 Eventi pubblicati:
 
 - `INCIDENT_CREATED`
+- `INCIDENT_UPDATED`
+- `INCIDENT_DELETED`
 - `INCIDENT_ASSIGNED`
 - `INCIDENT_STATUS_CHANGED`
+- `INCIDENT_PRIORITY_CHANGED`
+- `INCIDENT_RESOLUTION_UPDATED`
+- `INCIDENT_COMMENT_ADDED`
 - `INCIDENT_RESOLVED`
 - `INCIDENT_CLOSED`
 - `SLA_VIOLATED`
@@ -301,6 +307,7 @@ Docker Compose avvia i seguenti componenti:
 - `postgres`
 - `kafka`
 - `kafka-ui`
+- `mailpit`
 - `incident-service`
 - `notification-service`
 - `frontend`
@@ -471,12 +478,14 @@ La persistenza su PostgreSQL e la pubblicazione degli eventi Kafka sono separate
 
 Lo scheduler SLA è pensato per l'attuale configurazione dell'`incident-service`. In caso di più istanze sarebbe necessario introdurre un meccanismo di coordinamento, ad esempio un distributed lock.
 
+In sviluppo, `mailpit` intercetta le email senza inviarle a caselle reali. Per configurare un SMTP reale impostare le variabili `MAIL_*` e `NOTIFICATION_RECIPIENTS_ADMIN`, `NOTIFICATION_RECIPIENTS_OPERATOR`, `NOTIFICATION_RECIPIENTS_VIEWER`; i messaggi sono consegnati a tutte le liste ruolo configurate.
+
 ## Possibili evoluzioni
 
 - Transactional Outbox Pattern;
 - refresh token;
 - autenticazione tramite cookie HttpOnly o architettura BFF;
-- notifiche reali tramite e-mail, Microsoft Teams o Slack;
+- notifiche tramite Microsoft Teams o Slack;
 - distributed locking per lo scheduler SLA;
 - Kafka Schema Registry e Avro per l'evoluzione dei contratti;
 - metriche avanzate con Micrometer;

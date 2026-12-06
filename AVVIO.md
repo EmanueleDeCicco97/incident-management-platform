@@ -68,6 +68,7 @@ I componenti principali sono:
 incident-postgres
 incident-kafka
 incident-kafka-ui
+incident-mailpit
 incident-service
 notification-service
 incident-frontend
@@ -93,6 +94,12 @@ Kafka UI:
 http://localhost:8082
 ```
 
+Email catturate localmente (Mailpit):
+
+```text
+http://localhost:8025
+```
+
 Kafka UI permette di vedere direttamente dal browser i topic, i messaggi pubblicati, le partition, gli offset e i consumer group.
 
 Health Incident Service:
@@ -106,6 +113,8 @@ Health Notification Service:
 ```text
 http://localhost:8081/actuator/health
 ```
+
+Le email generate da `notification-service` sono visibili in Mailpit e non vengono inviate a caselle reali. Le liste per ruolo si configurano con `NOTIFICATION_RECIPIENTS_ADMIN`, `NOTIFICATION_RECIPIENTS_OPERATOR` e `NOTIFICATION_RECIPIENTS_VIEWER` nel file `.env`; per SMTP reale configura anche le variabili `MAIL_*`.
 
 ### Collegamento a PostgreSQL con DBeaver
 
@@ -385,6 +394,11 @@ In una seconda PowerShell dalla root:
 
 ```powershell
 $env:KAFKA_BOOTSTRAP_SERVERS="localhost:29092"
+$env:MAIL_HOST="localhost"
+$env:MAIL_PORT="1025"
+$env:NOTIFICATION_RECIPIENTS_ADMIN="admin@example.test"
+$env:NOTIFICATION_RECIPIENTS_OPERATOR="operator@example.test"
+$env:NOTIFICATION_RECIPIENTS_VIEWER="viewer@example.test"
 mvn -pl backend/notification-service spring-boot:run
 ```
 
