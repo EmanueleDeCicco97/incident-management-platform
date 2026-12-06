@@ -59,6 +59,14 @@ services:
       kafka: {condition: service_healthy}
     networks: [incident-network]
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: incident-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks: [incident-network]
+
   incident-service:
     build:
       context: .
@@ -89,10 +97,21 @@ services:
     container_name: notification-service
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS_ENABLE: ${MAIL_SMTP_STARTTLS_ENABLE:-false}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@incident-management.local}
+      NOTIFICATION_RECIPIENTS_ADMIN: ${NOTIFICATION_RECIPIENTS_ADMIN:-admin@example.test}
+      NOTIFICATION_RECIPIENTS_OPERATOR: ${NOTIFICATION_RECIPIENTS_OPERATOR:-operator@example.test}
+      NOTIFICATION_RECIPIENTS_VIEWER: ${NOTIFICATION_RECIPIENTS_VIEWER:-viewer@example.test}
     ports:
       - "8081:8081"
     depends_on:
       kafka: {condition: service_healthy}
+      mailpit: {condition: service_started}
     networks: [incident-network]
 
   frontend:

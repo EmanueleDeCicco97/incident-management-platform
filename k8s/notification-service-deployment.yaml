@@ -14,6 +14,16 @@ spec:
           ports: [{containerPort: 8081}]
           env:
             - {name: KAFKA_BOOTSTRAP_SERVERS, valueFrom: {configMapKeyRef: {name: incident-config, key: KAFKA_BOOTSTRAP_SERVERS}}}
+            - {name: MAIL_HOST, valueFrom: {configMapKeyRef: {name: incident-config, key: MAIL_HOST}}}
+            - {name: MAIL_PORT, valueFrom: {configMapKeyRef: {name: incident-config, key: MAIL_PORT}}}
+            - {name: MAIL_SMTP_AUTH, valueFrom: {configMapKeyRef: {name: incident-config, key: MAIL_SMTP_AUTH}}}
+            - {name: MAIL_SMTP_STARTTLS_ENABLE, valueFrom: {configMapKeyRef: {name: incident-config, key: MAIL_SMTP_STARTTLS_ENABLE}}}
+            - {name: MAIL_FROM, valueFrom: {configMapKeyRef: {name: incident-config, key: MAIL_FROM}}}
+            - {name: NOTIFICATION_RECIPIENTS_ADMIN, valueFrom: {configMapKeyRef: {name: incident-config, key: NOTIFICATION_RECIPIENTS_ADMIN}}}
+            - {name: NOTIFICATION_RECIPIENTS_OPERATOR, valueFrom: {configMapKeyRef: {name: incident-config, key: NOTIFICATION_RECIPIENTS_OPERATOR}}}
+            - {name: NOTIFICATION_RECIPIENTS_VIEWER, valueFrom: {configMapKeyRef: {name: incident-config, key: NOTIFICATION_RECIPIENTS_VIEWER}}}
+            - {name: MAIL_USERNAME, valueFrom: {secretKeyRef: {name: incident-secrets, key: MAIL_USERNAME}}}
+            - {name: MAIL_PASSWORD, valueFrom: {secretKeyRef: {name: incident-secrets, key: MAIL_PASSWORD}}}
           livenessProbe: {httpGet: {path: /actuator/health/liveness, port: 8081}, initialDelaySeconds: 30, periodSeconds: 15}
           readinessProbe: {httpGet: {path: /actuator/health/readiness, port: 8081}, initialDelaySeconds: 15, periodSeconds: 10}
           resources: {requests: {cpu: 100m, memory: 192Mi}, limits: {cpu: 500m, memory: 512Mi}}

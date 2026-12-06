@@ -1,5 +1,6 @@
 package com.emanuele.incidentmanagement.notificationservice.kafka;
 
+import com.emanuele.incidentmanagement.notificationservice.email.IncidentEmailNotificationService;
 import org.slf4j.*;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
@@ -7,10 +8,16 @@ import org.springframework.stereotype.Component;
 @Component
 public class IncidentEventConsumer {
     private static final Logger log=LoggerFactory.getLogger(IncidentEventConsumer.class);
+    private final IncidentEmailNotificationService notifications;
+
+    public IncidentEventConsumer(IncidentEmailNotificationService notifications) {
+        this.notifications = notifications;
+    }
 
     @KafkaListener(topics="incident-events",groupId="notification-service")
     public void consume(IncidentEvent event){
         withCorrelation(event, () -> {
+            notifications.sendIncidentUpdate(event);
             log.info("NOTIFICATION eventType={} incidentId={} priority={} status={} user={}",
                 event.eventType(),event.incidentId(),event.priority(),event.status(),event.user());
         });

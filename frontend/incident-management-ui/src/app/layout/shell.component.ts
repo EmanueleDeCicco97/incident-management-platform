@@ -3,6 +3,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatButtonModule } from '@angular/material/button';
 import { AuthService } from '../core/auth/auth.service';
+import { ThemeService } from '../core/theme/theme.service';
 
 @Component({
   selector: 'app-shell',
@@ -13,6 +14,11 @@ import { AuthService } from '../core/auth/auth.service';
       <strong>Incident Management</strong>
       <span class="spacer"></span>
       <span class="identity">{{ auth.user()?.username }} · {{ auth.user()?.role }}</span>
+      <button mat-button type="button" class="theme-toggle"
+        [attr.aria-pressed]="theme.darkMode()"
+        (click)="theme.toggle()">
+        {{ theme.darkMode() ? '☀ Light mode' : '☾ Dark mode' }}
+      </button>
       <button mat-button (click)="auth.logout()">Logout</button>
     </mat-toolbar>
 
@@ -34,6 +40,7 @@ import { AuthService } from '../core/auth/auth.service';
     .topbar{position:sticky;top:0;z-index:10}
     .spacer{flex:1}
     .identity{font-size:14px;margin-right:12px}
+    .theme-toggle{margin-right:8px}
     .layout{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 64px)}
     aside{background:#101828;padding:20px 12px;display:flex;flex-direction:column;gap:6px;position:sticky;top:64px;height:calc(100vh - 64px);overflow-y:auto;align-self:start}
     aside a{color:#d0d5dd;text-decoration:none;padding:11px 14px;border-radius:8px}
@@ -43,5 +50,5 @@ import { AuthService } from '../core/auth/auth.service';
   `]
 })
 export class ShellComponent {
-  constructor(public auth: AuthService) {}
+  constructor(public auth: AuthService, public theme: ThemeService) {}
 }

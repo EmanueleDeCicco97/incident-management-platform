@@ -6,9 +6,17 @@ Events are keyed by `incidentId`, which preserves ordering for the same incident
 
 Fields include `eventId`, `schemaVersion`, `eventType`, `incidentId`, title, priority, status, actor, timestamp and correlation ID.
 
-Notification Service uses group `notification-service`. Consumer failures are retried with exponential backoff by `DefaultErrorHandler`; exhausted records are published to `incident-events-dlt` by `DeadLetterPublishingRecoverer`.
+Notification Service uses group `notification-service`. On `INCIDENT_CREATED`, it sends an opening email to the deduplicated addresses in the configured `ADMIN` and `OPERATOR` lists. Other incident events go to the configured `ADMIN`, `OPERATOR` and `VIEWER` lists. SMTP or message-processing failures are retried with exponential backoff by `DefaultErrorHandler`; exhausted records are published to `incident-events-dlt` by `DeadLetterPublishingRecoverer`.
 
-The delivery model is at-least-once, so consumers must tolerate duplicate delivery and notification adapters should be designed with idempotency in mind.
+The delivery model is at-least-once, so duplicate emails are possible if a delivery succeeds but Kafka does not commit the offset. Email sending is not exactly-once.
+
+## Email configuration
+
+Configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS_ENABLE` and `MAIL_FROM` for the SMTP provider. Set `NOTIFICATION_RECIPIENTS_ADMIN`, `NOTIFICATION_RECIPIENTS_OPERATOR` and `NOTIFICATION_RECIPIENTS_VIEWER` to comma- or semicolon-separated email addresses. At least one recipient address is required; invalid role names or addresses prevent the service from starting.
+
+Docker Compose starts Mailpit for local development. Emails are captured at `http://localhost:8025` and are not delivered to external mailboxes. The default role recipients use the reserved `.test` domain.
+
+The email includes the event type, incident ID and title, priority, status, actor, timestamp and correlation ID when present. Notification events are emitted after the incident transaction commits, including creation, update, deletion, assignment, status/priority/resolution changes, comments, closure/reopening and SLA violations.
 
 ## Failure handling
 
